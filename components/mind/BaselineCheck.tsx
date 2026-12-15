@@ -24,9 +24,21 @@ import {
 } from "@/lib/mind/measurement-playback";
 import { tallyCurrentPlayback } from "@/lib/mind/playing-program";
 import { describePlayback } from "@/lib/mind/playback-label";
+import { playbackSecondOf } from "@/lib/mind/session-target";
+import {
+  programNamesOf,
+  rawCheckKey,
+  rawSecond,
+  type RawSecond,
+} from "@/lib/mind/raw-recording";
+import { useAppStore } from "@/store/useAppStore";
+import { saveRawRecording } from "@/store/useRawDataStore";
 import type { TreatmentPhase } from "@/lib/before-after";
+import { treatmentPhaseTag } from "@/lib/treatment-phase-label";
+import { subjectDisplayName } from "@/lib/subject-groups";
 import { useLocale, useT } from "@/lib/i18n";
 import TreatmentPhasePicker from "@/components/TreatmentPhasePicker";
+import RawDataExportButton from "@/components/RawDataExportButton";
 
 /**
  * 10秒クイックチェック（DAILY BRAIN CHECK）。
@@ -66,6 +78,10 @@ export default function BaselineCheck({ onClose }: { onClose: () => void }) {
   const closeRef = useRef<EegSample[]>([]);
   /** 計測した各秒に、プレーヤーに何が入っていたか（記録の playback になる）。 */
   const playbackRef = useRef<MeasurementPlayback>(emptyPlayback());
+  /** 1秒ごとの生データ（開眼・閉眼の10秒。保存すると端末に残り、CSV で書き出せる）。 */
+  const rawRef = useRef<RawSecond[]>([]);
+  /** 開眼の区間が始まった時刻（生データの「測定開始」）。 */
+  const openedAtRef = useRef(0);
   const phaseRef = useRef<BaselinePhase>("idle");
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -126,6 +142,7 @@ export default function BaselineCheck({ onClose }: { onClose: () => void }) {
     openRef.current = [];
     closeRef.current = [];
     playbackRef.current = emptyPlayback();
+    rawRef.current = [];
     setResult(null);
     setResultPlayback(null);
     setSavedId(null);
@@ -138,6 +155,7 @@ export default function BaselineCheck({ onClose }: { onClose: () => void }) {
 
     timersRef.current.push(
       setTimeout(() => {
+        openedAtRef.current = Date.now();
         setPhaseBoth("open");
         runCountdown(openSec);
         chime();
@@ -195,6 +213,22 @@ export default function BaselineCheck({ onClose }: { onClose: () => void }) {
       { cloudOwner: useCloudSyncStore.getState().account?.id }
     );
     setSavedId(check.id);
+    // 1秒ごとの生データもこの端末に残す（ヒストリーの記録から CSV で書き出せる）。
+    const seconds = rawRef.current;
+    if (seconds.length > 0) {
+      void saveRawRecording({
+        key: rawCheckKey(check.id),
+        kind: "check",
+        id: check.id,
+        startedAt: openedAtRef.current || Date.parse(check.recordedAt),
+        endedAt: Date.parse(check.recordedAt),
+        durationSec: BASELINE_MEASURE_SEC,
+        usableSec: result.usableSec,
+        demo: check.source === "demo",
+        programNames: programNamesOf(resultPlayback?.programs),
+        seconds,
+      });
+    }
   };
 
   // サンプルの取り込み。store を購読して、届いた秒を「そのとき居るフェーズ」の
@@ -211,6 +245,13 @@ export default function BaselineCheck({ onClose }: { onClose: () => void }) {
       else return;
       // 同じ1秒に、プレーヤーに入っていた節目（再生中／一時停止中）か「何も無し」を数える。
       playbackRef.current = tallyCurrentPlayback(playbackRef.current);
+      rawRef.current.push(
+        rawSecond(
+          s,
+          playbackSecondOf(useAppStore.getState()),
+          phaseRef.current === "open" ? "open" : "closed"
+        )
+      );
     });
   }, []);
 
@@ -457,6 +498,17 @@ export default function BaselineCheck({ onClose }: { onClose: () => void }) {
                   {t("記録しました", "Saved")}
                 </p>
                 {savedId && <CloudSaveStatus kind="check" id={savedId} />}
+                {/* 1秒ごとの生データ（開眼・閉眼の10秒）を CSV で。 */}
+                {savedId && (
+                  <RawDataExportButton
+                    rawKey={rawCheckKey(savedId)}
+                    details={(loc) => ({
+                      subject: subject ? subjectDisplayName(subject.name, loc) : null,
+                      phase: treatmentPhaseTag(treatmentPhase, loc),
+                      program: resultPlayback ? describePlayback(resultPlayback, loc) : null,
+                    })}
+                  />
+                )}
                 <div className="flex gap-3">
                   <button
                     onClick={start}

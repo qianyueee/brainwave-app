@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Play, Square, X } from "lucide-react";
 import { useMindStore, canReceiveData, type MindSessionSummary } from "@/store/useMindStore";
 import { useImportSession } from "./useImportSession";
-import { sessionLabel } from "@/lib/mind/session-record";
+import { measurementKey, sessionLabel } from "@/lib/mind/session-record";
+import { rawMeasurementKey } from "@/lib/mind/raw-recording";
 import { syncNoteFromSession, syncPhaseFromSession } from "@/lib/mind/note-sync";
 import { formatTime } from "@/lib/utils";
 import { isLowQuality, signalQualityPct } from "@/lib/brain-profile";
@@ -14,9 +15,11 @@ import { subjectDisplayName } from "@/lib/subject-groups";
 import { DEFAULT_TARGET_HZ, formatTargetHz } from "@/lib/mind/resonance";
 import { describePlayback } from "@/lib/mind/playback-label";
 import type { TreatmentPhase } from "@/lib/before-after";
+import { treatmentPhaseLabel } from "@/lib/treatment-phase-label";
 import { useLocale, useT } from "@/lib/i18n";
 import CloudSaveStatus from "./CloudSaveStatus";
 import TreatmentPhasePicker from "@/components/TreatmentPhasePicker";
+import RawDataExportButton from "@/components/RawDataExportButton";
 
 /**
  * Record start/stop button for the mind-map top bar. When a measurement
@@ -31,6 +34,9 @@ import TreatmentPhasePicker from "@/components/TreatmentPhasePicker";
  * メモは dismiss 経由なのでどちらでも保存される（autoSave では版が進み、書いた
  * メモ付きでもう一度送られる）。施術のタイミング（施術前・施術中・施術後、任意）も
  * メモと同じ扱いで、ここで選ぶ（AI 比較分析が使う。lib/before-after.ts）。
+ *
+ * どちらのモードでも、1秒ごとの生データを CSV でエクスポートできる（取り込まなくても・
+ * ログインしていなくても。生データは測った端末に残る——lib/mind/raw-recording.ts）。
  */
 export default function MindRecorder({ mode = "import" }: { mode?: "import" | "autoSave" }) {
   const t = useT();
@@ -391,6 +397,22 @@ export default function MindRecorder({ mode = "import" }: { mode?: "import" | "a
               </div>
             )}
 
+            {/* 1秒ごとの生データ（CSV）。書くのはいま入力中のメモ・選んでいる施術のタイミング。 */}
+            {!unusable && (
+              <RawDataExportButton
+                rawKey={rawMeasurementKey(measurementKey(finished))}
+                details={(loc) => ({
+                  subject: finished.subjectName
+                    ? subjectDisplayName(finished.subjectName, loc)
+                    : null,
+                  phase: phase ? treatmentPhaseLabel(phase, loc) : null,
+                  note: note.trim() || finished.note,
+                  program: describePlayback(finished.playback, loc),
+                  targetHz: finished.targetHz,
+                  defaultTargetHz: DEFAULT_TARGET_HZ,
+                })}
+              />
+            )}
           </div>
         </div>
       )}

@@ -13,7 +13,10 @@ import { scoreColor } from "@/lib/brain-measurements";
 import { subjectDisplayName } from "@/lib/subject-groups";
 import { describePlayback } from "@/lib/mind/playback-label";
 import { treatmentPhaseTag } from "@/lib/treatment-phase-label";
+import { rawCheckKey } from "@/lib/mind/raw-recording";
+import { removeRawRecordings, useRawDataStore } from "@/store/useRawDataStore";
 import { intlLocale, useLocale, useT, type Locale } from "@/lib/i18n";
+import RawDataExportButton from "./RawDataExportButton";
 
 /** 最初に見せる件数。これ以上は「全 N 件を表示」で開く。 */
 const PREVIEW_COUNT = 5;
@@ -68,17 +71,29 @@ function CheckRow({ c, onDelete }: { c: BaselineCheck; onDelete: (id: string) =>
               .join(t("・", " · ")) || t("測定者の指定なし", "No person set")}
           </p>
         </div>
-        <button
-          onClick={() => {
-            if (window.confirm(t("この10秒チェックの記録を削除しますか？", "Delete this 10-second check record?"))) {
-              onDelete(c.id);
-            }
-          }}
-          aria-label={t("この記録を削除", "Delete this record")}
-          className="shrink-0 w-12 h-12 rounded-xl bg-navy neu-raised-sm neu-press flex items-center justify-center text-danger"
-        >
-          <Trash2 size={18} />
-        </button>
+        <div className="shrink-0 flex items-start gap-2">
+          {/* 1秒ごとの生データ（CSV）。この端末で測って保存した回だけ。 */}
+          <RawDataExportButton
+            variant="compact"
+            rawKey={rawCheckKey(c.id)}
+            details={(loc) => ({
+              subject: c.subjectName ? subjectDisplayName(c.subjectName, loc) : null,
+              phase: treatmentPhaseTag(c.treatmentPhase, loc),
+              program: describePlayback(c.playback, loc),
+            })}
+          />
+          <button
+            onClick={() => {
+              if (window.confirm(t("この10秒チェックの記録を削除しますか？", "Delete this 10-second check record?"))) {
+                onDelete(c.id);
+              }
+            }}
+            aria-label={t("この記録を削除", "Delete this record")}
+            className="shrink-0 w-12 h-12 rounded-xl bg-navy neu-raised-sm neu-press flex items-center justify-center text-danger"
+          >
+            <Trash2 size={18} />
+          </button>
+        </div>
       </div>
 
       <div className="rounded-2xl bg-navy neu-inset grid grid-cols-3 py-2">
@@ -136,7 +151,14 @@ export default function BaselineCheckList() {
   const t = useT();
   // この端末の記録＋アカウントの記録（デスクトップ測定アプリで取った分も）。
   const checks = useAllBaselineChecks();
-  const deleteCheck = useBaselineStore((s) => s.deleteCheck);
+  const deleteCheckRecord = useBaselineStore((s) => s.deleteCheck);
+  // 記録を消したら、この端末に残っている生データ（1秒ごと）も一緒に消す。
+  const deleteCheck = (id: string) => {
+    deleteCheckRecord(id);
+    void removeRawRecordings([rawCheckKey(id)]);
+  };
+  // 生データ（CSV）を書き出せる回が一覧にあるか——あるときだけ、その説明を見出しに添える。
+  const rawKeys = useRawDataStore((s) => s.keys);
 
   // persist 由来なので初回描画では空。mount 後に出す（hydration mismatch 対策）。
   const [hydrated, setHydrated] = useState(false);
@@ -146,6 +168,7 @@ export default function BaselineCheckList() {
 
   const ordered = hydrated ? [...checks].reverse() : [];
   const shown = expanded ? ordered : ordered.slice(0, PREVIEW_COUNT);
+  const anyRaw = rawKeys !== null && shown.some((c) => rawKeys.has(rawCheckKey(c.id)));
 
   return (
     <div className="flex flex-col gap-3">
@@ -159,6 +182,14 @@ export default function BaselineCheckList() {
             "Rate, Clarity and Reset from your saved 10-second checks"
           )}
         </p>
+        {anyRaw && (
+          <p className="text-xs text-text-muted mt-1">
+            {t(
+              "「CSV」で1秒ごとの生データをエクスポートできます（この端末で測った記録のみ）",
+              "Use “CSV” to export the per-second raw data (only for checks taken on this device)"
+            )}
+          </p>
+        )}
       </div>
 
       {!hydrated ? null : ordered.length === 0 ? (
