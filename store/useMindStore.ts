@@ -29,7 +29,12 @@ import {
   eegRowsFromSamples,
 } from "@/lib/brain-profile";
 import { useAppStore } from "./useAppStore";
-import { dominantTargetHz, inductionTargetOf, targetKeyOf } from "@/lib/mind/session-target";
+import {
+  dominantTargetHz,
+  inductionTargetOf,
+  playbackSecondOf,
+  targetKeyOf,
+} from "@/lib/mind/session-target";
 import {
   emptyPlayback,
   finishPlayback,
@@ -37,6 +42,14 @@ import {
 } from "@/lib/mind/measurement-playback";
 import { tallyCurrentPlayback } from "@/lib/mind/playing-program";
 import type { TreatmentPhase } from "@/lib/before-after";
+import {
+  programNamesOf,
+  rawMeasurementKey,
+  rawSecond,
+  type RawSecond,
+} from "@/lib/mind/raw-recording";
+import { measurementKey } from "@/lib/mind/session-record";
+import { saveRawRecording } from "./useRawDataStore";
 
 export type MindSourceKind = "demo" | "realtime";
 
@@ -99,6 +112,13 @@ const HISTORY_MAX = 300;
 
 /** 端末に残す測定の件数。アカウントへまだ送れていないものはこの外でも消さない。 */
 const SESSIONS_MAX = 100;
+
+/**
+ * 録音中の1秒ごとの生データ（サンプルと、その秒にプレーヤーに入っていた節目）。
+ * 測り終えたら生データとして端末に残す（lib/mind/raw-recording.ts、エクスポート用）。
+ * 画面は読まないので store の外に持つ——1秒ごとに配列を作り直さずに済む。
+ */
+let recordingRaw: RawSecond[] = [];
 
 function generateId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -226,10 +246,11 @@ export const useMindStore = create<MindState>()(
         if (!get().pairingCode) set({ pairingCode: generatePairingCode() });
       },
 
-      setSourceKind: (k) =>
+      setSourceKind: (k) => {
         // Switching source resets the live state and aborts any in-progress
         // recording — its samples came from a different source and mixing them
         // would corrupt the measurement.
+        recordingRaw = [];
         set({
           sourceKind: k,
           latestSample: null,
@@ -246,7 +267,8 @@ export const useMindStore = create<MindState>()(
           recordingTargetSeconds: {},
           recordingPlayback: emptyPlayback(),
           recordingSynthetic: false,
-        }),
+        });
+      },
 
       setStatus: (status, detail) => set({ status, statusDetail: detail ?? "" }),
 
@@ -291,6 +313,8 @@ export const useMindStore = create<MindState>()(
             };
             // 同じ1秒に、プレーヤーに入っていた節目（再生中／一時停止中）か「何も無し」を数える。
             recordingPlayback = tallyCurrentPlayback(recordingPlayback);
+            // 生データ（エクスポート用）：脳波計の値そのままと、この1秒のプレーヤーの状態。
+            recordingRaw.push(rawSecond(s, playbackSecondOf(app)));
             const eff = boostedPosition(s.attention, s.meditation, zoneBoost);
             if (getQuadrant(eff.attention, eff.meditation) === "flow") {
               recordingFlowCount += 1;
@@ -311,7 +335,8 @@ export const useMindStore = create<MindState>()(
           };
         }),
 
-      startRecording: (subject) =>
+      startRecording: (subject) => {
+        recordingRaw = [];
         // Re-anchor the gamma baseline at measurement start (= resting state
         // before the 40Hz session), so the rise during treatment is captured.
         set({
@@ -324,7 +349,8 @@ export const useMindStore = create<MindState>()(
           recordingPlayback: emptyPlayback(),
           recordingSynthetic: false,
           gammaBaseline: 0,
-        }),
+        });
+      },
 
       stopRecording: (opts) => {
         const {
@@ -339,6 +365,8 @@ export const useMindStore = create<MindState>()(
           sessions,
         } = get();
         const endedAt = Date.now();
+        const raw = recordingRaw;
+        recordingRaw = [];
         if (recordingSamples.length === 0 || recordingStartedAt === null) {
           set({
             isRecording: false,
@@ -400,6 +428,22 @@ export const useMindStore = create<MindState>()(
         // 予約する（デモ・合成・読めなかった測定は予約しない）。
         if (opts?.cloudOwner && isSessionUploadable(summary)) {
           summary.cloud = { owner: opts.cloudOwner };
+        }
+        // 1秒ごとの生データをこの端末に残す（エクスポート用）。記録にならない測定
+        // （1秒も読めなかった回）は残さない。キーは記録（BrainProfile）の uploadedAt と同じ。
+        if (usableSec > 0 && raw.length > 0) {
+          void saveRawRecording({
+            key: rawMeasurementKey(measurementKey(summary)),
+            kind: "measurement",
+            id: summary.id,
+            startedAt: summary.startedAt,
+            endedAt: summary.endedAt,
+            durationSec: summary.durationSec,
+            usableSec,
+            demo: summary.source === "demo",
+            programNames: programNamesOf(summary.playback?.programs),
+            seconds: raw,
+          });
         }
         set({
           isRecording: false,

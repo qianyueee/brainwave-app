@@ -31,7 +31,12 @@ import SignalQualityBadge from "@/components/SignalQualityBadge";
 import BaselineCheckList from "@/components/BaselineCheckList";
 import { syncNoteFromMeasurement, syncPhaseFromMeasurement } from "@/lib/mind/note-sync";
 import { readTreatmentPhase } from "@/lib/before-after";
+import { treatmentPhaseTag } from "@/lib/treatment-phase-label";
 import TreatmentPhasePicker from "@/components/TreatmentPhasePicker";
+import RawDataExportButton from "@/components/RawDataExportButton";
+import { rawMeasurementKey } from "@/lib/mind/raw-recording";
+import { DEFAULT_TARGET_HZ } from "@/lib/mind/resonance";
+import { removeRawRecordings } from "@/store/useRawDataStore";
 import { formatTreeDate } from "@/lib/sync-tree";
 import { useSyncTreeView } from "@/store/useSyncTreeStore";
 import { Trash2, BrainCircuit, Lock, BarChart3, Pencil, StickyNote, TreeDeciduous, ChevronRight } from "lucide-react";
@@ -197,6 +202,21 @@ function MeasurementDetail({
           <Pencil size={14} /> {t("メモを追加", "Add a note")}
         </button>
       )}
+
+      {/* 1秒ごとの生データ（CSV）。測った端末にだけある。アプリで測った記録（読めた割合を
+          持つ）で端末に無いときは、その理由を1行で——ファイルのアップロードには出さない。 */}
+      <RawDataExportButton
+        rawKey={rawMeasurementKey(m.uploadedAt)}
+        explainMissing={m.qualityPct !== undefined}
+        details={(loc) => ({
+          subject: m.subject ? subjectDisplayName(m.subject, loc) : null,
+          phase: treatmentPhaseTag(m.treatmentPhase, loc),
+          note: m.note,
+          program: describePlayback(m.playback, loc),
+          targetHz: m.targetHz,
+          defaultTargetHz: DEFAULT_TARGET_HZ,
+        })}
+      />
 
       <div className="flex items-center justify-between gap-2">
         <button
@@ -456,6 +476,8 @@ export default function HistoryPage() {
                 showSubject={groups.length > 1}
                 onDelete={(t) => {
                   deleteMeasurement(t).catch((err) => console.error(err));
+                  // 記録を消したら、この端末に残っている生データ（1秒ごと）も一緒に消す。
+                  void removeRawRecordings([rawMeasurementKey(t)]);
                   // Falls back to the newest record on its own.
                   setRecordId(null);
                 }}

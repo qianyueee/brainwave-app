@@ -40,6 +40,7 @@ pnpm check:analysis   # AI 分析の Edge Function（supabase/functions/analyze-
 pnpm check:programs   # プログラム一覧（docs/program-lists/*.xlsx）と鳴らす周波数（lib/catalog/program-list.ts・星座マスタ）の突き合わせ（node だけ）
 pnpm check:listening  # ホームのリスニング記録（lib/listening-record.ts：N日連続・N週連続・今日／今週の分）の自己点検（node だけ。月・年・夏時間の変わり目、4つの TZ で）
 pnpm check:partner    # Sync Partner の自己点検（node だけ。Edge Function supabase/functions/sync-partner の目録・今日の空・受け取る形・プロンプト・返事の読み取り・流れと、画面の lib/partner.ts・lib/partner-lines.ts との突き合わせ）
+pnpm check:rawdata    # 生データのエクスポートの自己点検（node だけ。lib/mind/raw-csv.ts の CSV〔列・メタデータの行・日英・BOM と CRLF・スペクトルの幅・数式よけ・ファイル名〕と lib/mind/raw-recording.ts の端末に残す上限、3つの TZ で）
 ```
 
 ## Architecture
@@ -54,7 +55,7 @@ brainwave-app/
 │   ├── session/page.tsx        # Sync Session（上段＝Water Mandala 水マンダラ英雄卡〔当日星座频率+播放〕｜所属グループへの配信プログラム／未ログイン CTA。**配信プログラムは小さな窓（components/ScrollWindow＝沈んだ面）の中だけでスクロールする**（`.scroll-thin`〔globals.css、6px・矢印無しの細いスクロールバー〕。下にまだ続きがある間だけ窓の下端を地の色へぼかす——スマホのスクロールバーは指で動かしている間しか出ないので。見出しに件数）。デスクトップは窓を左の英雄卡と同じ高さの枠（見出し＋窓）に入れる（`md:absolute md:inset-0`＝行の高さの計算から外し、行は英雄卡だけで決まる）。スマホは外側の枠を `contents` で消して見出しと窓だけを並べ、窓の高さを `max-h-[min(19rem,45svh)]`＝カード3枚ほどで止める〔枠と窓を重ねると 360〜390px 幅で文字の欄が 1/4 狭くなり長い名前が切れる。窓を大きくすると、入れ子のスクロールで指の当たった場所によってページと一覧のどちらが動くかが変わる面が広がる。端まで送った次のひと送りはページへ渡す＝overscroll-behavior は既定のまま〕。カードの呼吸は止める〔`PublishedProgramCard` の `breathe={false}`——膨らんだ分が窓で切れる〕。カード（ProgramCard・PublishedProgramCard）は詰めた寸法：余白 12px・アイコン 44px・角丸 16px・カード間 10px〔目録カード 1 枚 66px。配信カードは名前の行の右端に長さ、説明は2行で切る、「公開済み」の札は無し〕。**カードの右端は ♡**（components/FavoriteButton、48×48）＝マイフォルダに入れる・外す。カードは枠（div）の中に「開く」ボタンと ♡ ボタンを**並べる**——押せるカードに入れ子にすると ♡ のクリックや Enter がカードにも届いてプレーヤーが開く。カードが沈む押し心地は「開く」のときだけ（globals.css の `.neu-press-card:has(> .neu-press-main:active)`。`:active` は祖先にも付くので、カードに neu-press を付けると ♡ でも沈む）。目録はデスクトップでも2列のまま（3列だと 20 字前後の名前が切れる）。下段＝幅いっぱいの `CatalogSection`：マイフォルダ＋デフォルト・Target・Energy・Astro の4タブ＋全カテゴリ横断の検索。一覧を上段2列グリッドの片側に入れないのは、169 件を半分の幅に押し込むとカードが縦に続く筒になるから。※音源制作・公開などの管理操作は置かない——管理面板「音源」タブへ移設済み）
 │   ├── brain/page.tsx          # Sync Brain（脳波同期・測定：接続する＋測定者チップ → 誘導周波数〔**手入力なし**：プレーヤーに入っているセッションの誘導周波数＝**一時停止中も**（下にミニプレーヤーが出ている間）、無ければ既定の 40Hz＝components/mind/InductionTargetLine・lib/mind/session-target.ts〕 → 測定を開始 → 出どころ1行 → 左列＝マインドマップ＋脳波バランス／右列＝ブレインアート＋推移。**「いま」だけを映すページ**——過去の測定一覧は置かない〔記録の閲覧は /report と /history〕。Android アプリでは源が BluetoothSource、「接続する」が BluetoothSourceDialog〔Bluetooth で BrainLink に直結〕。Windows アプリでは源が LocalSource、「接続する」が DesktopSourceDialog〔同じ PC の Python が COM ポートを読む〕。どちらも測り終えたら Web と同じく「取り込む」）
 │   ├── report/page.tsx         # Sync Report（大见出し直下のタブで2ページ切替：「脳特性チャート」＝分析＋3指標タイル＋大脳特性〔その真下に **AI 分析**＝components/BrainAiAnalysis、下の「AI 分析（DeepSeek）」〕＋8種類の脳波バランス＋周波数スペクトル〔**デスクトップは 2×2 のグリッド**：1段目＝大脳特性｜脳波バランス（同じ段なので2枚は同じ高さ・見出しの行は両方 48px、中身は段の真ん中）、2段目＝AI 分析｜スペクトル＋アップロード。左右を別々の縦列にすると隣り合う2枚の高さが中身しだいでずれる。並べ替えは `md:col-start/row-start` だけで DOM 順は変えない＝モバイルは従来どおり 大脳特性→AI→記録へ→脳波バランス→スペクトル〕〔スペクトルは**1〜50Hz だけ描く**＝lib/mind/types の SPECTRUM_DISPLAY_MAX_HZ・displayedSpectrum（AI 分析に送るのも同じ範囲）。記録は 64 ビンまで持つが 50Hz より上は電源ノイズを見るためのもの〕 ／「測定の比較」＝components/MeasurementCompare。比較する測定は**1つの一覧でチェックして選ぶ**（components/MultiSelectList：行全体がチェックボックス、1〜3件＝COMPARISON_MAX。上限に来たら選んでいない行は押せなくなり、理由は一覧の**下**に出す——上に出すと行がずれて次のタップが別の行に当たる。一覧は ScrollWindow の窓＝スマホは4行と5行目の頭〔ちょうど行の切れ目で終わる窓は全部見えているように見える〕・デスクトップは約6行）。その上に測定者を選択（SelectDropdown、2人以上のときだけ）。以前は 測定データを選択 → 比較する測定データ → 3件目 と下拉を3つ開き直していた（比べる測定を足すたびに別の一覧を開くのは手間なので1つの一覧に）。既定はその測定者の最新1件、全部外せば何も選ばない。1件で6指標＆脳波バランス・2〜3件で並べて比較＋**AI 比較分析**（components/BrainAiCompare、2件以上選んだときだけ。下の「AI 分析（DeepSeek）」）。推移グラフと1件ずつのカードはヒストリーに残る。脳波バランスは components/BrainBandCompare＝**横＝8種の波・縦＝%のグループ棒グラフ**〔値は円グラフと同じ `bands`、色は6指標レーダーと同じ compareSeriesColors、1件なら棒の上に値・複数ならタップでツールチップ〕。`bands` の無い記録も選べる（6指標だけに出て、棒グラフからは外れる）。選択は useCompareSelectionStore。デスクトップは左＝選択→その真下に AI 比較分析、右＝比較（`md:grid-rows-[auto_1fr]` で比較を2段またがせる——段の高さを中身任せにすると、背の高い比較の分だけ1段目が伸びて選択と AI の間が空く）。モバイルは 選択→比較→AI 比較分析。既定は脳特性チャート）
-│   ├── history/page.tsx        # Sync History（**振り返りはカレンダーから**：日历〔日付タップで当日の明細＝再生・脳波測定・10秒チェック＋**その日の振り返り**を書く〕/ セッション統計 / Sync Tree の記録 / 脳波の記録〔ログイン必須。推移グラフ＋1件のカード（6指標・メモ・レポートで見る・削除）。**どの1件を出すかはカレンダーで選ぶ**——脳波測定のある日をタップ＝その日の最新、明細の測定をタップ＝その1件（カードへスクロール）。何も選んでいなければ最新。推移は表示中の測定の測定者の記録だけ。測定者→測定データの選択は Sync Report の「測定の比較」へ移した〕/ 10秒チェックの記録〔認証ゲートの外＝未ログインでも見える〕。**選択〔表示中の測定・カレンダーの月と日〕は useHistorySelectionStore に持つ**＝/report から戻っても最新に飛ばず、見ていた記録が開いたまま）
+│   ├── history/page.tsx        # Sync History（**振り返りはカレンダーから**：日历〔日付タップで当日の明細＝再生・脳波測定・10秒チェック＋**その日の振り返り**を書く〕/ セッション統計 / Sync Tree の記録 / 脳波の記録〔ログイン必須。推移グラフ＋1件のカード（6指標・メモ・生データの CSV〔測った端末だけ、下の「生データのエクスポート」〕・レポートで見る・削除）。**どの1件を出すかはカレンダーで選ぶ**——脳波測定のある日をタップ＝その日の最新、明細の測定をタップ＝その1件（カードへスクロール）。何も選んでいなければ最新。推移は表示中の測定の測定者の記録だけ。測定者→測定データの選択は Sync Report の「測定の比較」へ移した〕/ 10秒チェックの記録〔認証ゲートの外＝未ログインでも見える。測った端末の記録の行には生データの「CSV」〕。**選択〔表示中の測定・カレンダーの月と日〕は useHistorySelectionStore に持つ**＝/report から戻っても最新に飛ばず、見ていた記録が開いたまま）
 │   ├── settings/page.tsx       # Settings（账号〔下部に**表示言語**＝LanguageSwitch、未ログインでも切替可〕/ 管理入口 / 应用信息；菜单外，从首页齿轮进入）
 │   ├── tree/page.tsx           # Sync Tree：いまの木が**1本だけ大きく**立つ毎日のチェックイン画面（16段階ギャラリーは廃止）。大きな木＝components/SyncTreeWaterScene（**ダブルタップで水やり**：1回目で「もう一度タップで水やり」を出して 1.5 秒待ち、その間の2回目で水やり——350ms の厳密判定は 50〜60代の指に速すぎ、iOS は dblclick を安定して出さず VoiceOver の実行も1クリックで届くため。Enter/Space は1回で水やり。しずく・立ちのぼるきらめき・揺れ・段階替わりの「育つ」は CSS の1回きりアニメ）→ 育ち具合（目盛りの無い帯＋growthLevel で選ぶ言葉「育ちはじめました／すくすく／もうすぐ」・育てた木）→ 今日のおせわ（水やり 済み／まだ・リスニング まだ／育っています／今日はたっぷり。言葉と色は components/tree-care.ts でホームの状態バーと共有）→ 完成したら「新しい木を育てる」（ConfirmDialog）。**画面に数値を出さない**（プロダクト判断：％・ポイント・「+1」のような加算量・段階の番号は内部だけ。出す数字は育てた木の本数と「1日1回」「5分」という使い方だけ）。**ログイン中だけ**使える（未ログインはログイン誘導）。育てた木数はここだけ、段階名はホーム树卡と両方；菜单外，从首页树卡进入
 │   ├── player/page.tsx         # Sync Sound 播放页（可视化 / 混音〔先頭に**聴き方**＝components/BeatChannelToggle：ステレオ＝バイノーラル／モノラル＝2音を混ぜたモノラルビート、再生中でも切替・端末に保存・書き出しも従う。lib/beat-graph.ts〕 / 定时器〔5・10・20・30分・**無制限**＝lib/session-length.ts〕；菜单外，从节目卡进入。再生ボタンの下に文字付きの「♡ マイフォルダに入れる／入っています」〔Session に並ぶ節目と配信プログラムだけ。名前の下に置くと再生ボタンが押し下げられる〕。見出しは PageHeader（sticky）で、左に文字付きの「戻る」〔矢印だけだと左上のメニューのボタンと並んで押せる物に見えない。ミキサーまで下へ送っても同じ場所に残る〕＝履歴を1つ戻る〔来た画面へ。再生は止めずミニプレーヤーが引き継ぐ〕、直接開いて戻り先が無いときは /session。全画面のマンダラ（Visualizer）も左上に「戻る」）
@@ -69,6 +70,7 @@ brainwave-app/
 │   ├── AndroidAppShell.tsx     # Android アプリだけの常駐処理の入口（何も描かない。本体は lib/native/android-shell.ts：システムバーを theme-color に合わせる・戻るキー・Google ログインの戻り）。Web 版では空
 │   ├── DesktopAppShell.tsx     # Windows アプリだけの常駐処理（何も描かない）：測定アプリとのローカル WS をアプリ全体で保つ（接続ダイアログのポート一覧も Google ログインの戻り先もこれで届く）・Google ログインの戻りをどの画面でも引き換える・完全版で初めて開いた時刻を覚える（モジュール評価時＝最初の描画より前）。Web 版では空
 │   ├── AccountSaveBanner.tsx   # 「この端末に、まだアカウントに保存していない記録があります」（ホームとヒストリーの上、三端共通）。対象＝anon の振り返り・再生の記録（KIND_RULES の adopt "ask"）＋宛先未定の実測10秒チェック＋（Windows アプリだけ）完全版より前に旧い測定アプリが溜めた宛先未定の測定。保存する＝claimAnon＋assign／保存しない＝skipAnon＋localOnly、どちらも以後は尋ねない。旧 /desktop の CloudSaveBanner はそのページだけに残る
+│   ├── RawDataExportButton.tsx # 「生データをエクスポート（CSV）」（block）／一覧の行の「CSV」（compact）。この端末に生データが無い記録では出さない（`explainMissing` のときだけ理由を1行）。下の「生データのエクスポート」
 │   ├── nav-tabs.ts             # 双导航（BottomNav / SideNav）唯一的标签配置来源（5 项）
 │   ├── LanguageSwitch.tsx      # 表示言語の切替：`LanguageSwitch`（設定のアカウント欄、2択）／`LanguageToggleButton`（/desktop の見出し帯、押すともう一方へ）。見出しは言語に関係なく「表示言語 / Language」
 │   └── LocaleSync.tsx          # `<html lang>` と document.title を表示言語に合わせる（layout に1つ）
@@ -109,6 +111,9 @@ brainwave-app/
 │   ├── mind/desktop-bridge.ts  # Windows アプリ（と旧 /desktop）のローカル WS クライアント（シングルトン・参照カウント・?ws= でポート受取＝最初のページにしか付かないので sessionStorage `desktop-ws-port` に控える・0.5→5s バックオフ再接続）＋プロトコル型（DesktopBridgeState / DesktopCommand / DesktopAuthCallback）。`auth_callback` は subscribeDesktopAuthCallbacks へ。**プロトコルの正は bridge/local_server.py のコメント**
 │   ├── mind/desktop-google-auth.ts # デスクトップの Google ログイン（既定のブラウザ＋ループバック＋PKCE、RFC 8252）。WebView 内のログインは Google が拒むので window.open（pywebview が既定のブラウザへ回す）→ Supabase → `state.authCallbackUrl`（Python の /auth/callback）→ WS `auth_callback` → verifier と引き換え（`/auth/v1/token?grant_type=pkce`）→ setSession。**全体の supabase クライアントは implicit のまま**（Web の Google ログイン・確認メールを変えない）。verifier は1回きり・待っていない code は捨てる。flow state は /authorize から5分
 │   ├── mind/session-record.ts  # 測定セッション → 脳特性記録（BrainProfile）の唯一の写像（measurementFromSession / sessionLabel / measurementKey）。/brain の取り込みとデスクトップの自動保存が同じ1本を通る
+│   ├── mind/raw-recording.ts   # 生データ（1秒ごとのサンプル）を測った端末に残す形と決めごと：RawRecording・キー（`m:<uploadedAt>`／`c:<チェックの id>`）・pickSample（知っている項目だけ写す）・上限 RAW_LIMITS と間引き rawKeysToEvict。型以外 import しない純関数（`pnpm check:rawdata`）
+│   ├── mind/raw-csv.ts         # 生データ → CSV（rawRecordingCsv・rawRecordingFilename）。型以外 import しない純関数（`pnpm check:rawdata`）
+│   ├── mind/raw-db.ts          # 生データの置き場所＝IndexedDB `neurosync-raw-eeg`（recordings＋一覧・間引き用の小さな写し meta。保存と同じトランザクションで上限を超えた古い分を消す）
 │   ├── mind/local-source.ts    # LocalSource＝MindDataSource 第三の実装（Windows アプリの /brain と旧 /desktop 用）。WS 接続→onStatus("connected")、装置パイプライン稼働→onBridgeOnline——canReceiveData が /brain と同義で機能する写像
 │   ├── mind/thinkgear.ts       # ThinkGear（BrainLink）のバイト列 → EegSample。**bridge/thinkgear.py の1行ずつの移植**（分帧・payload を読み切ってから組む・実測率・去趨勢＋Hann＋整数 Hz の DFT・Python の round まで同じ）。**片方を直したら必ずもう片方も**——`pnpm check:thinkgear` が乱れた列を含む同じバイト列を両方に通して一致を確かめる。型以外 import しない（node で直接動く）
 │   ├── mind/thinkgear-synth.ts # 決定的な ThinkGear の列（512/481Hz の個体・装着なし）。突き合わせと、ブラウザ開発用の脳波計の替え玉が使う
@@ -116,6 +121,7 @@ brainwave-app/
 │   ├── mind/bluetooth-source.ts # BluetoothSource＝MindDataSource 第四の実装（Android の /brain 用）。繋がっている→onStatus("connected")、6秒以内にサンプル→onBridgeOnline——LocalSource と同じ写し方
 │   ├── desktop.ts              # isDesktopRoute()：/desktop で BottomNav・SideNav・MiniPlayer・ランチャー溝（PageColumn）を消す**唯一の判定**。ビルドフラグでなく pathname なので dev/Pages/同梱ビルドで挙動が同じ。WEB_APP_URL（「Web版で記録を見る」の先、NEXT_PUBLIC_WEB_APP_URL で上書き可）。desktopFullAppSince（Windows アプリが完全版として初めて開いた時刻、素の localStorage `desktop-full-app-since`。これより前の宛先未定の測定＝旧い測定アプリの自動保存の約束で溜まった分だけを AccountSaveBanner が尋ねる）
 │   ├── platform.ts             # IS_ANDROID_APP / IS_DESKTOP_APP：Android アプリ／Windows アプリのビルドか（**ビルド時の定数**、NEXT_PUBLIC_APP_PLATFORM=android|desktop を build-android.mjs / build-desktop.mjs だけが焼き込む）。静的 HTML もこれで描かれるのでハイドレーションが一致する
+│   ├── download.ts             # `downloadBlob`＝Blob をファイルとして渡す唯一の入口：Web は `<a download>`、Android アプリは lib/native/downloads（「ダウンロード」へ保存、動的 import）、Windows アプリは WebView2 の「名前を付けて保存」。音声の書き出し（lib/audio-export.ts が再輸出）と生データの CSV が使う
 │   ├── sounds.ts               # 音源の置き場所は2つ：`soundUrl`＝このリポジトリの `/sounds/*`（自然音。Web 版は同じ origin、Android と Windows は NEXT_PUBLIC_SOUNDS_BASE＝Web 版の GitHub Pages）／`musicUrl`＝プログラムの曲、別リポジトリ qianyueee/brainwave-sounds の GitHub Pages（`MUSIC_BASE`、NEXT_PUBLIC_MUSIC_BASE で上書き可。三端とも同じ URL、パスは区切りごとに URL エンコード）
 │   ├── native/                 # Android アプリの Capacitor 側（**ここ以外で @capacitor/* と lib/native/ を静的 import しない**、ESLint が禁止。外からは IS_ANDROID_APP の中で動的 import()）：android-shell（バー色・戻る・ログインの戻り）/ app-chrome（バー色・画面常時点灯）/ now-playing（後台再生・ロック画面）/ downloads（「ダウンロード」へ保存）/ android-google-auth（Custom Tab＋appUrlOpen）/ brainlink（Bluetooth のバイトの管）＋ brainlink-web（ブラウザ開発用の替え玉）
 │   ├── sync/                   # アカウント同期（下の「アカウント同期」）：brain-profile.ts / baseline-checks.ts＝1記録1行の API（keyset ページング・必ず user_id で絞る）／cloud-mark.ts＝記録に付ける宛先・保存済みの印（純関数）／outbox.ts＝送信箱（全体で1つ、AuthProvider が起動）／account-views.ts＝Web の読み直し（木も）／tree-events.ts＝Sync Tree の出来事の API（1件1行・追記のみ・ignoreDuplicates）／tree-runtime.ts＝木の常駐処理（リスニング積算＋送信のやり直し、AuthProvider が起動・/desktop では起動しない）／**record-merge.ts**＝端末をまたぐ小さな記録（振り返り・再生の記録・感コンディション・測定者・マイ星座・マイフォルダ）の合わせ方（純関数・型以外 import しない＝`pnpm check:records` が node で直接確かめる）／**records.ts**＝`user_records` の API（keyset・chunk upsert）／**record-sender.ts**＝その送信係と読み直し（共通の送信箱には乗せない、AuthProvider が起動・/desktop では起動しない）／**brain-analyses.ts**＝AI 分析の読み（`user_brain_analyses`・比較分析は `user_brain_comparisons`、必ず user_id で絞る。表がまだ無ければ「分析なし」）と依頼（`functions.invoke("analyze-brain")`、失敗は AnalysisError の code。比較の依頼に `kind` の無い bad_input が返る＝比較を知らない古い関数なので not_configured＝「準備中」と読む）／**partner.ts**＝Sync Partner の返事を頼む（`functions.invoke("sync-partner")`、失敗は PartnerError の code、関数が無い 404 は not_configured。知らないプログラムの id は null に落とす）／per-user-storage.ts・migrate.ts・presets.ts・programs.ts・custom-audios.ts は従来どおり
@@ -137,6 +143,7 @@ brainwave-app/
 │   ├── useCompareSelectionStore.ts # Sync Report「測定の比較」の選択（測定者・一覧でチェックした測定 最大3件。ids：null＝まだ触っていない＝最新1件／[]＝本人が全部外した）。不 persist——クライアント遷移の間だけ残し、読み込み直せば最新から
 │   ├── useDesktopBridgeStore.ts # デスクトップ測定アプリのローカル WS 状態ミラー（wsConnected / state 全量快照 / lastLog、**不 persist**——正は Python 側）。deviceOnline セレクタ＝「装置パイプライン稼働」
 │   ├── useBrainAnalysisStore.ts # AI 分析（`byKey`＝`userId\u0000uploadedAt`・比較分析 `comparisons`＝`userId\u0000キー…`〔古い順〕→ 読み込み・分析中・失敗。形は同じ AiEntry）。**persist しない**——正はアカウント、表示する測定の分だけその場で読む。ログアウトで捨てる
+│   ├── useRawDataStore.ts      # 生データの端末側の窓口：この端末にあるキー（`keys`、IndexedDB から1回読む。**persist しない**）・直近2件はメモリにも持つ（書き込みを待たずに・IndexedDB の無い環境でもすぐ書き出せる）・保存／読み出し／削除。`useHasRawData(key)`＝ボタンを出すか（読み込み中は null）
 │   ├── useSyncTreeStore.ts     # Sync Tree の出来事（ログイン中のアカウントのぶん）。**persist しない**——木はログイン中だけの機能でデータはアカウントにだけ置く（AuthProvider がログインで読み込み・ログアウトで捨てる）。読み直しは手元∪サーバ（行は追記のみなので和集合が常に正しい）。水やり等は pending 付きで先に足し、**木専用の送信係**が1件ずつ送る（共通の送信箱は1件失敗で止まり phase も共用なので乗せない）。画面は `useSyncTreeView()`（view＝unavailable/loading/logged-out/error/ready）と `useTreeToday()`（日付が変わると自分で切り替わる）
 │   ├── useBluetoothStore.ts    # Android アプリの BrainLink 接続の状態（phase：idle/connecting/pairing/connected/reconnecting/error・許可・アダプタ・一覧、**不 persist**）。最後に繋いだ機器だけ useBluetoothDeviceStore（persist key `bt-device`、mind-map の形は変えない）
 │   ├── useSelfRatingStore.ts / useSubjectStore.ts # 感コンディション（`self_rating:latest`）・測定者（**名前で1件** `subject:<NFKC 名>`＝どの端末の「自分」も同じ1件、最初からある「自分」は EPOCH 時刻の種で本当の書き換え・削除に必ず負ける。「いま誰を測っているか」だけは端末ごと `mind-subject-active`）。どちらも useUserRecordsStore の上、形は以前と同じ
@@ -156,6 +163,7 @@ brainwave-app/
 ├── supabase/functions/analyze-brain/ # AI 分析の Edge Function（1件の分析と比較分析を1本で。本文の `kind: "compare"` で見分ける。Deno・依存なし＝fetch だけ、Dashboard のエディタに1ファイルで貼ってデプロイ。手順は同フォルダの README）。tsconfig と ESLint の対象外
 ├── scripts/check-partner.mjs   # `pnpm check:partner`：Sync Partner の自己点検（関数の目録の写し＝lib/programs.ts、今日の空＝dailyRecommendation を全組み合わせで、画面と関数で同じ語彙・上限・候補・つらい気持ちの言葉〔1字も違わない〕、validateInput・buildMessages・parseReply、fetch を替え玉にした関数の流れ、決まった台詞〔役 × 種類 × 日英・名前は勧める台詞にだけ・一人称なし・長さ〕）
 ├── scripts/check-listening.mjs # `pnpm check:listening`：lib/listening-record.ts の自己点検（連続の数え方・1分の下限・いまの再生・今日より後の記録・月／年／夏時間の変わり目を、いまの TZ・America/New_York・Asia/Tokyo・Pacific/Auckland で）
+├── scripts/check-raw-export.mjs # `pnpm check:rawdata`：生データの CSV（列・メタデータの行・日英・BOM と CRLF・スペクトルの幅の揃え・Excel の数式よけ・ファイル名）と端末に残す上限の間引きを、いまの TZ・America/New_York・Asia/Tokyo・Pacific/Chatham で
 ├── scripts/check-program-lists.mjs # `pnpm check:programs`：docs/program-lists/*.xlsx と lib/catalog/program-list.ts（Astro は星座マスタ）の突き合わせ。原文が変わった（一覧の更新）・数値の写し間違い・片方にしか無い行で止まる。note／provisional のある行の食い違いは表示だけ
 ├── docs/program-lists/         # プログラム一覧の原本（Targetプログラム一覧・Energyプログラム一覧・Morning Tuning & Energizeプログラム・Astroプログラム一覧 の xlsx）。周波数の唯一の出どころ
 ├── public/sounds/              # 自然音素材（rain/ocean/forest/stream）
@@ -437,6 +445,36 @@ Sync Tree の出来事 ───────────────────
   端末をまたぐ小さな記録は **005 を SQL Editor で流してから Web をデプロイ** → Android の APK と Windows の exe を
   作り直す（先に Web が出ても送信が失敗して端末に溜まり、退避つきで送り直すだけで、記録は失われない）。
 
+### 生データのエクスポート（1秒ごと・CSV）
+
+記録（BrainProfile・10秒チェック）が持つのは測り終えた時点の要約（6指標・脳波バランス・中央値のスペクトル・区間ごとの変化）だけ。
+1秒ごとのサンプル（脳波計が出す値＝注意・リラックス・8帯域・信号・スペクトル・電池など）は、以前は録音が終わると捨てていた。
+2026-12 の依頼で、測った端末に残して CSV で書き出せるようにした。512Hz の生の波形はパーサ（lib/mind/thinkgear.ts・
+bridge/thinkgear.py）の外へ出ないので、残るのは 1秒ごとの値まで。
+
+- **置き場所は測った端末の IndexedDB だけ**（lib/mind/raw-db.ts、`neurosync-raw-eeg`）。アカウントには載せない——10分の測定で
+  数百KB あり、記録の一覧と一緒に読むには重い。別の端末・この機能より前の測定・アップロード（EegUploader）の記録には生データが
+  無く、ボタンは出ない（ヒストリーの記録カードだけ「この端末にありません」と理由を1行添える。アップロードの記録には添えない）。
+- **キー**：測定＝`m:<uploadedAt>`（`measurementKey`＝取り込む前から決まっている記録のキー。測り終えたダイアログ・レポート・
+  ヒストリーが同じ1件を書き出す）、10秒チェック＝`c:<チェックの id>`。測定は録音を止めた時点で保存する（useMindStore の
+  stopRecording、読めた秒が1秒以上のとき。取り込むかどうかに関係なく）。10秒チェックは「記録する」を押したとき。
+- **上限**（RAW_LIMITS）：測定は新しい順に 100 件かつ合計 20 時間まで（いちばん新しい1件は必ず残す）、10秒チェックは 60 件
+  （useBaselineStore の最大と同じ）。超えた古い分は保存と同じトランザクションで消す。記録を消せば生データも消す（ヒストリーの
+  削除・10秒チェックの削除・レポートの「すべての記録を削除」）。
+- **CSV**（lib/mind/raw-csv.ts）：UTF-8 の BOM つき・CRLF（Excel がそのまま開ける）。先頭に `#` で始まるメタデータの行（測定開始・
+  時間・読めた秒・測定者・施術のタイミング・メモ・プログラム・誘導周波数・実測／デモ）と列の説明（表示言語で）、その後に見出しの
+  行と1秒1行。**列名と状態の値は表示言語に関係なく英語の固定**（time・unix_ms・elapsed_s・〔eyes＝open/closed〕・signal・
+  attention・meditation・delta…mid_gamma・program・program_state〔playing/paused〕・〔battery・raw_per_sec・spec_rate_hz〕・
+  spectrum_1Hz…）——言語を切り替えても同じ読み込み手順で読める。全行が空の列は出さない。スペクトルの幅は長い行に揃えて空欄で
+  埋める。文字の欄は Excel の数式よけ（= + - @ で始まれば頭に `'`）。ファイル名は `NeuroSync_脳波測定_YYYYMMDD_HHMM_<測定者>.csv`・
+  `NeuroSync_10秒チェック_…`（英語の画面は `NeuroSync_measurement_…`・`NeuroSync_10s-check_…`）。読み方の例：pandas なら
+  `read_csv(path, comment="#", encoding="utf-8-sig")`。形を変えたら `pnpm check:rawdata`。
+- **ボタン**（components/RawDataExportButton）：測り終えたダイアログ（取り込む前でも）・10秒チェックの結果（記録した後）・
+  ヒストリーの記録カード・10秒チェックの記録の各行（「CSV」）・レポートの脳特性チャート（表示中の測定、アップロードの上）。渡し方は
+  lib/download.ts の downloadBlob（Android アプリは「ダウンロード」フォルダ、Windows アプリは「名前を付けて保存」）。
+- Windows アプリ（と従来ブリッジ）は別に、接続ごとの CSV を exe のフォルダの `logs/` に書いている（bridge/csv_logger.py、
+  測定の区切りは無い）。画面からの書き出しは1回の測定ぶん。
+
 ### AI 分析（DeepSeek）
 
 Sync Report の大脳特性の真下「AIによる分析」（components/BrainAiAnalysis）。表示中の測定を DeepSeek が読み解き、
@@ -583,7 +621,7 @@ BrainLink ─RFCOMM(SPP)─> BrainLinkPlugin（Java：バイトを約50msごと�
     サービスは再生・再開（`show`／`setState("playing")`）から 15 秒以内の最初の LOSS だけ取り返して止めない
     （Chromium は MediaStream の再生ではフォーカスを失っても何もしない）。**audio 要素を play() し直したら
     必ず "playing" を渡す**（開始・再開は AudioProvider、画面に戻ったときの再生し直しは keep-alive.ts）
-  - ダウンロード：`downloadBlob` が「ダウンロード」フォルダへ保存（DownloadsPlugin、1MB ずつ）。
+  - ダウンロード：`downloadBlob`（lib/download.ts）が「ダウンロード」フォルダへ保存（DownloadsPlugin、1MB ずつ）。
     保存し終えてから resolve するので書き出しの「完了」も保存後
   - Google ログイン：Custom Tab＋PKCE＋独自スキームで戻す（lib/mind/desktop-google-auth.ts を
     デスクトップと共用。戻りは起動時から appUrlOpen で待つ、verifier は Android では localStorage）。

@@ -6,7 +6,9 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useRefreshAccountViewsOnMount } from "@/lib/sync/account-views";
 import { displayedSpectrum, type BandKey } from "@/lib/mind/types";
 import { sessionTagLabel } from "@/lib/brain-measurements";
-import { formatTargetHz } from "@/lib/mind/resonance";
+import { DEFAULT_TARGET_HZ, formatTargetHz } from "@/lib/mind/resonance";
+import { rawMeasurementKey } from "@/lib/mind/raw-recording";
+import { removeRawRecordingsOfKind } from "@/store/useRawDataStore";
 import { describePlayback } from "@/lib/mind/playback-label";
 import { treatmentPhaseCaption, treatmentPhaseTag } from "@/lib/treatment-phase-label";
 import { subjectDisplayName } from "@/lib/subject-groups";
@@ -20,6 +22,7 @@ import MeasurementCompare from "@/components/MeasurementCompare";
 import Fullscreenable from "@/components/Fullscreenable";
 import IndicatorHelp from "@/components/IndicatorHelp";
 import EegUploader from "@/components/EegUploader";
+import RawDataExportButton from "@/components/RawDataExportButton";
 import SignalQualityBadge from "@/components/SignalQualityBadge";
 import { isLowQuality } from "@/lib/brain-profile";
 import { BrainCircuit, Lock, GitCompare } from "lucide-react";
@@ -362,13 +365,28 @@ export default function ReportPage() {
                 </div>
               )}
 
-              {/* Re-upload & Clear */}
+              {/* Export raw data, re-upload & clear */}
               <div className="flex flex-col gap-3">
+                {/* 表示中の測定の1秒ごとの生データ（CSV）。測った端末にあるときだけ出る
+                    （無い理由はヒストリーの記録カードが書く）。 */}
+                <RawDataExportButton
+                  rawKey={rawMeasurementKey(displayed.uploadedAt)}
+                  details={(loc) => ({
+                    subject: displayed.subject ? subjectDisplayName(displayed.subject, loc) : null,
+                    phase: treatmentPhaseTag(displayed.treatmentPhase, loc),
+                    note: displayed.note,
+                    program: describePlayback(displayed.playback, loc),
+                    targetHz: displayed.targetHz,
+                    defaultTargetHz: DEFAULT_TARGET_HZ,
+                  })}
+                />
                 <EegUploader />
                 <button
                   onClick={() => {
                     if (window.confirm(t("すべての脳波記録を削除しますか？", "Delete all brainwave records?"))) {
                       clearProfile().catch((err) => console.error(err));
+                      // この端末に残っている測定の生データ（1秒ごと）も一緒に消す。
+                      void removeRawRecordingsOfKind("measurement");
                     }
                   }}
                   className="w-full py-3 rounded-2xl bg-navy text-text-secondary text-base font-medium neu-raised-sm neu-press transition-transform"

@@ -3,7 +3,7 @@ import { getLocale, translator } from "@/lib/i18n";
 
 /**
  * 「ダウンロード」フォルダへの保存（android/…/DownloadsPlugin.java）。
- * lib/audio-export.ts の downloadBlob が Android アプリでだけ使う。
+ * lib/download.ts の downloadBlob が Android アプリでだけ使う。
  *
  * WebView は blob: の <a download> を保存できないので、スマホの Chrome と同じく
  * 端末の「ダウンロード」に置く（終わると端末が知らせる）。10分の WAV は約106MB
