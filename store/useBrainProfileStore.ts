@@ -10,6 +10,7 @@ import {
   deleteAllBrainMeasurements,
   deleteLegacyBrainProfile,
 } from "@/lib/sync/brain-profile";
+import { deleteAllMeasurementRawData, deleteMeasurementRawData } from "@/lib/sync/raw-data";
 
 interface BrainProfileState {
   /** Latest measurement — kept for the /profile chart & program personalization. */
@@ -127,14 +128,18 @@ export const useBrainProfileStore = create<BrainProfileState>()(
           localVersion += 1;
           set({ measurements: next, profile: latest(next) });
           const uid = get().cloudUserId;
-          if (!uid) return;
-          try {
-            await enqueue(() => deleteBrainMeasurement(uid, uploadedAt));
-          } catch (err) {
-            console.error("[brain-profile] delete failed:", err);
-            restore(uploadedAt, before);
-            throw err;
+          if (uid) {
+            try {
+              await enqueue(() => deleteBrainMeasurement(uid, uploadedAt));
+            } catch (err) {
+              console.error("[brain-profile] delete failed:", err);
+              restore(uploadedAt, before);
+              throw err;
+            }
           }
+          // 記録が消えてから、その生データ（1秒ごと。この端末とアカウント）も消す——削除に
+          // 失敗して記録を戻したとき、生データだけ消えてしまわないように。
+          void deleteMeasurementRawData(uid, uploadedAt);
         },
 
         setMeasurementNote: async (uploadedAt, note) => {
@@ -182,19 +187,22 @@ export const useBrainProfileStore = create<BrainProfileState>()(
           localVersion += 1;
           set({ measurements: [], profile: null, viewingUploadedAt: null });
           const uid = get().cloudUserId;
-          if (!uid) return;
-          try {
-            await enqueue(async () => {
-              await deleteAllBrainMeasurements(uid);
-              // 移行元の控え（旧表）も消す——「すべて削除」の後に控えだけ残らないように。
-              await deleteLegacyBrainProfile(uid);
-            });
-          } catch (err) {
-            console.error("[brain-profile] delete-all failed:", err);
-            localVersion += 1;
-            set({ measurements: prev, profile: latest(prev) });
-            throw err;
+          if (uid) {
+            try {
+              await enqueue(async () => {
+                await deleteAllBrainMeasurements(uid);
+                // 移行元の控え（旧表）も消す——「すべて削除」の後に控えだけ残らないように。
+                await deleteLegacyBrainProfile(uid);
+              });
+            } catch (err) {
+              console.error("[brain-profile] delete-all failed:", err);
+              localVersion += 1;
+              set({ measurements: prev, profile: latest(prev) });
+              throw err;
+            }
           }
+          // 測定の生データ（1秒ごと。この端末とアカウント）も全部消す。
+          void deleteAllMeasurementRawData(uid);
         },
 
         loadFromCloud: async (userId) => {

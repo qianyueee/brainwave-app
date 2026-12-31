@@ -9,16 +9,19 @@ import {
   rawRecordingFilename,
   type RawExportInfo,
 } from "@/lib/mind/raw-csv";
-import { getRawRecording, useHasRawData } from "@/store/useRawDataStore";
-import { translator, useLocale, useT, type Locale } from "@/lib/i18n";
+import { useHasRawData, useRawCloudStatus } from "@/store/useRawDataStore";
+import { RawCloudError, loadRawRecording } from "@/lib/sync/raw-data";
+import { RawCloudFormatError } from "@/lib/mind/raw-cloud";
+import { translator, useLocale, useT, type Locale, type TFunction } from "@/lib/i18n";
 
 /** 書き出すときの記録の情報（表示言語で。節目の名前は部品が引く）。 */
 export type RawExportDetails = Omit<RawExportInfo, "programName">;
 
 /**
  * 脳波測定・10秒チェックの生データ（1秒ごとの値、lib/mind/raw-recording.ts）を CSV で
- * 書き出すボタン。生データは測った端末にだけあるので、この端末に無い記録には出さない
- * （`explainMissing` の置き場所だけ、無い理由を1行で書く）。
+ * 書き出すボタン。生データがあるのは、測った端末と（取り込んだ測定なら）アカウント。
+ * どちらにも無い記録には出さない（`explainMissing` の置き場所だけ、無い理由を1行で書く）。
+ * アカウントにだけある生データは、押したときに読み込んでから書き出す。
  *
  * - `block`：幅いっぱい・文字つき（測り終えたダイアログ・記録のカード・レポート）
  * - `compact`：「CSV」だけ（10秒チェックの一覧の行）
@@ -41,19 +44,26 @@ export default function RawDataExportButton({
   const t = useT();
   const locale = useLocale();
   const has = useHasRawData(rawKey);
+  const cloudStatus = useRawCloudStatus();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (has === null) return null;
   if (!has) {
-    return explainMissing ? (
+    if (!explainMissing) return null;
+    return (
       <p className="text-xs text-text-muted">
-        {t(
-          "この記録の生データ（1秒ごとの値）は、この端末にありません。生データは測った端末にだけ、アプリを更新した後の最近の測定の分が残ります。",
-          "This record's raw data (per-second values) isn't on this device. Raw data is kept only on the device that took the measurement, for recent measurements made after the app update."
-        )}
+        {cloudStatus === "ready"
+          ? t(
+              "この記録の生データ（1秒ごとの値）は、アカウントにもこの端末にもありません。生データは、測った端末で新しい版のアプリにログインしていると、その端末からアカウントへ保存されます。生データを残す機能より前の測定には残っていません。",
+              "This record's raw data (per-second values) isn't in your account or on this device. Raw data is saved to your account from the device that took the measurement while it's logged in to the latest app. Measurements from before raw data was kept have none."
+            )
+          : t(
+              "この記録の生データ（1秒ごとの値）は、この端末にありません。アカウントに保存された生データは、いまは確かめられません（通信できないときなど）。",
+              "This record's raw data (per-second values) isn't on this device. Raw data saved in your account can't be checked right now (for example, when you're offline)."
+            )}
       </p>
-    ) : null;
+    );
   }
 
   const run = async () => {
@@ -62,11 +72,7 @@ export default function RawDataExportButton({
     setError(null);
     const tr = translator(locale);
     try {
-      const rec = await getRawRecording(rawKey);
-      if (!rec) {
-        setError(tr("この端末に生データが見つかりませんでした", "Couldn't find the raw data on this device"));
-        return;
-      }
+      const rec = await loadRawRecording(rawKey);
       const info: RawExportInfo = {
         ...details(locale),
         programName: (id, recorded) =>
@@ -76,6 +82,10 @@ export default function RawDataExportButton({
       await downloadBlob(new Blob([csv], { type: "text/csv" }), rawRecordingFilename(rec, info, locale));
     } catch (err) {
       console.error("[raw-data] export failed:", err);
+      if (err instanceof RawCloudError || err instanceof RawCloudFormatError) {
+        setError(cloudErrorText(err, tr));
+        return;
+      }
       // Android の保存の失敗（空き容量など）は、lib/native/downloads.ts が表示言語の文にしてある。
       const reason = err instanceof Error ? err.message : "";
       setError(
@@ -125,4 +135,27 @@ export default function RawDataExportButton({
       {error && <p className="text-xs text-danger text-center">{error}</p>}
     </div>
   );
+}
+
+/** アカウントから読めなかったときの言葉（表示言語で）。 */
+function cloudErrorText(err: RawCloudError | RawCloudFormatError, tr: TFunction): string {
+  if (err instanceof RawCloudFormatError) {
+    return err.code === "unsupported"
+      ? tr(
+          "このブラウザでは生データを開けませんでした。ブラウザを新しい版にするか、別の端末でお試しください",
+          "This browser couldn't open the raw data. Please update the browser or try another device"
+        )
+      : tr("生データのファイルが壊れていて、読み込めませんでした", "The raw data file is damaged and couldn't be read");
+  }
+  switch (err.kind) {
+    case "not_found":
+      return tr("生データが見つかりませんでした", "Couldn't find the raw data");
+    case "network":
+      return tr(
+        "生データを読み込めませんでした。通信環境をご確認のうえ、もう一度お試しください",
+        "Couldn't load the raw data. Please check your internet connection and try again"
+      );
+    default:
+      return tr("生データを読み込めませんでした", "Couldn't load the raw data");
+  }
 }

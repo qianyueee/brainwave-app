@@ -8,7 +8,6 @@ import { displayedSpectrum, type BandKey } from "@/lib/mind/types";
 import { sessionTagLabel } from "@/lib/brain-measurements";
 import { DEFAULT_TARGET_HZ, formatTargetHz } from "@/lib/mind/resonance";
 import { rawMeasurementKey } from "@/lib/mind/raw-recording";
-import { removeRawRecordingsOfKind } from "@/store/useRawDataStore";
 import { describePlayback } from "@/lib/mind/playback-label";
 import { treatmentPhaseCaption, treatmentPhaseTag } from "@/lib/treatment-phase-label";
 import { subjectDisplayName } from "@/lib/subject-groups";
@@ -384,9 +383,8 @@ export default function ReportPage() {
                 <button
                   onClick={() => {
                     if (window.confirm(t("すべての脳波記録を削除しますか？", "Delete all brainwave records?"))) {
+                      // 生データ（1秒ごと。この端末とアカウント）は、記録が消えた後にストアが消す。
                       clearProfile().catch((err) => console.error(err));
-                      // この端末に残っている測定の生データ（1秒ごと）も一緒に消す。
-                      void removeRawRecordingsOfKind("measurement");
                     }
                   }}
                   className="w-full py-3 rounded-2xl bg-navy text-text-secondary text-base font-medium neu-raised-sm neu-press transition-transform"

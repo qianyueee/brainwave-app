@@ -37,6 +37,7 @@ import RawDataExportButton from "@/components/RawDataExportButton";
  *
  * どちらのモードでも、1秒ごとの生データを CSV でエクスポートできる（取り込まなくても・
  * ログインしていなくても。生データは測った端末に残る——lib/mind/raw-recording.ts）。
+ * 取り込むと、生データもアカウントに保存される（lib/sync/raw-sender.ts）。
  */
 export default function MindRecorder({ mode = "import" }: { mode?: "import" | "autoSave" }) {
   const t = useT();
@@ -321,12 +322,21 @@ export default function MindRecorder({ mode = "import" }: { mode?: "import" | "a
                 </div>
 
                 {allowImport && (
-                  <p className="text-base text-text-primary">
-                    {t(
-                      "この測定結果を脳特性チャートに取り込みますか？",
-                      "Import this result into your Brain profile chart?"
-                    )}
-                  </p>
+                  <div className="flex flex-col gap-1">
+                    <p className="text-base text-text-primary">
+                      {t(
+                        "この測定結果を脳特性チャートに取り込みますか？",
+                        "Import this result into your Brain profile chart?"
+                      )}
+                    </p>
+                    {/* 取り込むと生データもアカウントに残る（lib/sync/raw-sender.ts）。黙って送らず、ここで言っておく。 */}
+                    <p className="text-xs text-text-muted">
+                      {t(
+                        "取り込むと、1秒ごとの生データもアカウントに保存され、あとからどの端末でもエクスポートできます",
+                        "Importing also saves the per-second raw data to your account, so you can export it later from any device"
+                      )}
+                    </p>
+                  </div>
                 )}
               </>
             )}

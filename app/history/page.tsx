@@ -36,7 +36,6 @@ import TreatmentPhasePicker from "@/components/TreatmentPhasePicker";
 import RawDataExportButton from "@/components/RawDataExportButton";
 import { rawMeasurementKey } from "@/lib/mind/raw-recording";
 import { DEFAULT_TARGET_HZ } from "@/lib/mind/resonance";
-import { removeRawRecordings } from "@/store/useRawDataStore";
 import { formatTreeDate } from "@/lib/sync-tree";
 import { useSyncTreeView } from "@/store/useSyncTreeStore";
 import { Trash2, BrainCircuit, Lock, BarChart3, Pencil, StickyNote, TreeDeciduous, ChevronRight } from "lucide-react";
@@ -475,9 +474,8 @@ export default function HistoryPage() {
                 m={selected}
                 showSubject={groups.length > 1}
                 onDelete={(t) => {
+                  // 生データ（1秒ごと。この端末とアカウント）は、記録が消えた後にストアが消す。
                   deleteMeasurement(t).catch((err) => console.error(err));
-                  // 記録を消したら、この端末に残っている生データ（1秒ごと）も一緒に消す。
-                  void removeRawRecordings([rawMeasurementKey(t)]);
                   // Falls back to the newest record on its own.
                   setRecordId(null);
                 }}

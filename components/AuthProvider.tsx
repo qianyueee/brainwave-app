@@ -19,6 +19,7 @@ import { ensureCloudOutbox, releaseCloudOutbox } from "@/lib/sync/outbox";
 import { refreshAccountViews } from "@/lib/sync/account-views";
 import { startSyncTreeRuntime } from "@/lib/sync/tree-runtime";
 import { loadUserRecords, startUserRecordsSync } from "@/lib/sync/record-sender";
+import { startRawDataSync } from "@/lib/sync/raw-sender";
 import { isDesktopRoute } from "@/lib/desktop";
 import AuthModal from "@/components/AuthModal";
 
@@ -134,6 +135,12 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (desktop) return;
     return startUserRecordsSync();
+  }, [desktop]);
+
+  // 取り込んだ測定の生データ（1秒ごと）をアカウントへ送る係（/desktop は記録の一覧を読まない）。
+  useEffect(() => {
+    if (desktop) return;
+    return startRawDataSync();
   }, [desktop]);
 
   // タブに戻ったら記録を読み直す：デスクトップ測定アプリで測ってからブラウザに
