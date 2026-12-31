@@ -4,21 +4,41 @@ import type { RawKind, RawRecording } from "@/lib/mind/raw-recording";
 import { deleteRaw, getRaw, listRawMetas, putRaw } from "@/lib/mind/raw-db";
 
 /**
- * この端末にある生データ（1秒ごとのサンプル、lib/mind/raw-recording.ts）の目録。
+ * 生データ（1秒ごとのサンプル、lib/mind/raw-recording.ts）の目録：この端末にあるキーと、
+ * アカウントにあるキー。記録のカードが「生データをエクスポート」を出すか、「ありません」と
+ * 書くかを描画中に決められるように。
  *
- * 中身は IndexedDB（lib/mind/raw-db.ts）にあり、ここが持つのは「どのキーがあるか」だけ——
- * 記録のカードが「生データをエクスポート」を出すか、「この端末にはありません」と書くかを
- * 描画中に決められるように。persist しない（正は IndexedDB。開いたときに1回読む）。
+ * - 端末（`keys`）：中身は IndexedDB（lib/mind/raw-db.ts）。開いたときに1回読む。直前に
+ *   保存した2件はメモリにも控える——IndexedDB に書けない環境（古いブラウザのプライベート
+ *   モードなど）でも、測り終えたダイアログからはその場で書き出せるように。
+ * - アカウント（`cloud`）：取り込んだ測定の生データ（lib/mind/raw-cloud.ts）。一覧を読むのも
+ *   送るのも lib/sync/raw-sender.ts、消すのは lib/sync/raw-data.ts。ここは結果を持つだけ。
  *
- * 直前に保存した2件はメモリにも控える：IndexedDB に書けない環境（古いブラウザの
- * プライベートモードなど）でも、測り終えたダイアログからはその場で書き出せるように。
+ * どちらも persist しない（正は IndexedDB とアカウント）。
  */
+export type RawCloudStatus = "off" | "loading" | "ready" | "unavailable";
+
+export interface RawCloudState {
+  /**
+   * off＝ログインしていない（Supabase が無いときも）／loading＝その人のアカウントの一覧を
+   * 初めて読んでいる／ready＝読めた／unavailable＝読めなかった（保存先がまだ無い・通信
+   * できない）。読み直しに失敗しても ready のまま（前に読めた一覧を使う）。
+   */
+  status: RawCloudStatus;
+  userId: string | null;
+  /** アカウントに生データがある測定のキー（`m:<uploadedAt>`）。 */
+  keys: ReadonlySet<string>;
+}
+
 interface RawDataState {
   /** 端末にある生データのキー。null＝まだ読んでいない。 */
   keys: ReadonlySet<string> | null;
+  cloud: RawCloudState;
 }
 
-export const useRawDataStore = create<RawDataState>()(() => ({ keys: null }));
+export const NO_RAW_CLOUD: RawCloudState = { status: "off", userId: null, keys: new Set() };
+
+export const useRawDataStore = create<RawDataState>()(() => ({ keys: null, cloud: NO_RAW_CLOUD }));
 
 const RECENT_MAX = 2;
 const recent = new Map<string, RawRecording>();
@@ -82,7 +102,7 @@ export async function saveRawRecording(rec: RawRecording): Promise<void> {
   }
 }
 
-/** 1回ぶんを読む（無ければ null）。 */
+/** この端末にある1回ぶんを読む（無ければ null）。アカウントからも読むのは lib/sync/raw-data.ts。 */
 export async function getRawRecording(key: string): Promise<RawRecording | null> {
   const mem = recent.get(key);
   if (mem) return mem;
@@ -94,7 +114,7 @@ export async function getRawRecording(key: string): Promise<RawRecording | null>
   }
 }
 
-/** 記録を消したとき、その生データも端末から消す。 */
+/** この端末から消す（記録を消したとき。アカウントの分も消すのは lib/sync/raw-data.ts）。 */
 export async function removeRawRecordings(keys: readonly string[]): Promise<void> {
   for (const key of keys) recent.delete(key);
   dropKeys(keys);
@@ -105,7 +125,7 @@ export async function removeRawRecordings(keys: readonly string[]): Promise<void
   }
 }
 
-/** ある種類の生データを全部消す（「すべての記録を削除」）。 */
+/** ある種類の生データをこの端末から全部消す（「すべての記録を削除」）。 */
 export async function removeRawRecordingsOfKind(kind: RawKind): Promise<void> {
   const prefix = kind === "measurement" ? "m:" : "c:";
   const keys = new Set([...recent.keys()].filter((k) => k.startsWith(prefix)));
@@ -117,14 +137,49 @@ export async function removeRawRecordingsOfKind(kind: RawKind): Promise<void> {
   await removeRawRecordings([...keys]);
 }
 
+// ── アカウントの目録（lib/sync/raw-sender.ts・lib/sync/raw-data.ts が書く） ──
+
+export function setRawCloud(cloud: RawCloudState): void {
+  useRawDataStore.setState({ cloud });
+}
+
+export function addRawCloudKeys(userId: string, keys: readonly string[]): void {
+  useRawDataStore.setState((s) =>
+    s.cloud.userId === userId
+      ? { cloud: { ...s.cloud, keys: new Set([...s.cloud.keys, ...keys]) } }
+      : s
+  );
+}
+
+export function dropRawCloudKeys(userId: string, keys: readonly string[] | "all"): void {
+  useRawDataStore.setState((s) => {
+    if (s.cloud.userId !== userId) return s;
+    if (keys === "all") return { cloud: { ...s.cloud, keys: new Set() } };
+    const gone = new Set(keys);
+    return { cloud: { ...s.cloud, keys: new Set([...s.cloud.keys].filter((k) => !gone.has(k))) } };
+  });
+}
+
 /**
- * この端末にそのキーの生データがあるか。null＝まだ分からない（読み込み中）——その間は
- * ボタンも「ありません」も出さない。
+ * その記録の生データを書き出せるか（この端末か、アカウントにある）。null＝まだ分からない
+ * （読み込み中）——その間はボタンも「ありません」も出さない。
  */
 export function useHasRawData(key: string | null): boolean | null {
-  const has = useRawDataStore((s) => (key === null ? false : s.keys === null ? null : s.keys.has(key)));
+  const has = useRawDataStore((s) => {
+    if (key === null) return false;
+    if (s.keys === null) return null;
+    if (s.keys.has(key) || s.cloud.keys.has(key)) return true;
+    // アカウントに置くのは測定だけ（10秒チェックは端末だけ）。
+    if (s.cloud.status === "loading" && key.startsWith("m:")) return null;
+    return false;
+  });
   useEffect(() => {
     void loadRawKeys();
   }, []);
   return has;
+}
+
+/** アカウントの目録を読めているか（「ありません」の言い方を選ぶ）。 */
+export function useRawCloudStatus(): RawCloudStatus {
+  return useRawDataStore((s) => s.cloud.status);
 }

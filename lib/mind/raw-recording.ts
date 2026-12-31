@@ -5,8 +5,9 @@
  * 記録（BrainProfile・BaselineCheck）が持つのは測り終えた時点の要約（6指標・脳波バランス・
  * 中央値のスペクトル・区間ごとの変化）だけで、1秒ごとの値は録音が終わると捨てていた。
  * 1回の測定（10分）で数百KB になり、記録の一覧と一緒にアカウントから読むには重すぎるので、
- * 記録とは別に、測った端末の IndexedDB にだけ置く。アカウントには載せない——別の端末では
- * エクスポートできない（記録のカードはそう案内する）。
+ * 記録とは別に置く：まず測った端末の IndexedDB に。取り込んでアカウントの記録になった測定は、
+ * 測った端末がアカウントの Storage にも送る（lib/mind/raw-cloud.ts・lib/sync/raw-sender.ts）——
+ * 記録を消すまで残り、どの端末からでもエクスポートできる。10秒チェックは端末だけ。
  *
  * 型以外 import しない（node が直接読める純関数。`pnpm check:rawdata`）。
  */
@@ -69,6 +70,11 @@ export function rawMeasurementKey(uploadedAt: string): string {
 /** 10秒チェックのキー：チェックの id。 */
 export function rawCheckKey(checkId: string): string {
   return `c:${checkId}`;
+}
+
+/** 測定のキー → 記録のキー（uploadedAt）。10秒チェックのキーなら null。 */
+export function uploadedAtOfRawKey(key: string): string | null {
+  return key.startsWith("m:") ? key.slice(2) : null;
 }
 
 export function rawMetaOf(rec: RawRecording): RawMeta {
@@ -160,4 +166,90 @@ export function programNamesOf(
   const out: Record<string, string> = {};
   for (const p of programs ?? []) out[p.id] = p.name;
   return out;
+}
+
+// ── 読み戻し（アカウントから読んだもの） ──
+
+const SAMPLE_NUMBERS = [
+  "attention",
+  "meditation",
+  "delta",
+  "theta",
+  "lowAlpha",
+  "highAlpha",
+  "lowBeta",
+  "highBeta",
+  "lowGamma",
+  "highGamma",
+  "ts",
+] as const;
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+function readSample(v: unknown): EegSample | null {
+  if (!isRecord(v)) return null;
+  for (const k of SAMPLE_NUMBERS) if (!isFiniteNumber(v[k])) return null;
+  const s = v as unknown as EegSample;
+  if (s.signal !== undefined && !isFiniteNumber(s.signal)) return null;
+  if (s.battery !== undefined && !isFiniteNumber(s.battery)) return null;
+  if (s.rawPerSec !== undefined && !isFiniteNumber(s.rawPerSec)) return null;
+  if (s.specRate !== undefined && !isFiniteNumber(s.specRate)) return null;
+  if (s.spectrum !== undefined && !(Array.isArray(s.spectrum) && s.spectrum.every(isFiniteNumber))) {
+    return null;
+  }
+  return pickSample(s);
+}
+
+function readSecond(v: unknown): RawSecond | null {
+  if (!isRecord(v)) return null;
+  const sample = readSample(v.sample);
+  if (!sample) return null;
+  const program = v.program;
+  if (program !== null && typeof program !== "string") return null;
+  const second: RawSecond = { sample, program };
+  if (program !== null && v.paused === true) second.paused = true;
+  if (v.eyes === "open" || v.eyes === "closed") second.eyes = v.eyes;
+  return second;
+}
+
+/**
+ * アカウントから読んだ1回ぶんを確かめて写す（lib/mind/raw-cloud.ts の rawCloudRecordingOf の後）。
+ * 形が違えば null——別の端末・古い版・壊れたファイルの中身を、そのまま CSV にしない。
+ * サンプルは保存のときと同じ pickSample を通す（知らない項目は持ち込まない）。
+ */
+export function readRawRecording(value: unknown): RawRecording | null {
+  if (!isRecord(value)) return null;
+  const { key, kind, id, startedAt, endedAt, durationSec, usableSec, programNames, seconds } = value;
+  if (typeof key !== "string" || typeof id !== "string") return null;
+  if (kind !== "measurement" && kind !== "check") return null;
+  if (![startedAt, endedAt, durationSec, usableSec].every(isFiniteNumber)) return null;
+  if (!Array.isArray(seconds)) return null;
+  const rows: RawSecond[] = [];
+  for (const s of seconds) {
+    const row = readSecond(s);
+    if (!row) return null;
+    rows.push(row);
+  }
+  const names: Record<string, string> = {};
+  if (isRecord(programNames)) {
+    for (const [k, v] of Object.entries(programNames)) if (typeof v === "string") names[k] = v;
+  }
+  return {
+    key,
+    kind,
+    id,
+    startedAt: startedAt as number,
+    endedAt: endedAt as number,
+    durationSec: durationSec as number,
+    usableSec: usableSec as number,
+    demo: value.demo === true,
+    programNames: names,
+    seconds: rows,
+  };
 }
